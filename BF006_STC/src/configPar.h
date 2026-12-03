@@ -8,7 +8,7 @@
 #define Fault_UNLOAD_Time					4	//s
 #define Fault_UNLOAD_Recovery_Time		    30 	//s
 
-#define FANGXIU_MAX_HOURS 166 //20261203-0 add 防锈间隔上限按原最大时长向下取整至整小时。
+#define FANGXIU_MAX_HOURS 999 //20261203-2 change 面板与通信共用九百九十九小时的防锈间隔上限。
 
 #define RUNMODE_MANUAL	0
 #define RUNMODE_AUTO	1
