@@ -8,6 +8,8 @@
 #define Fault_UNLOAD_Time					4	//s
 #define Fault_UNLOAD_Recovery_Time		    30 	//s
 
+#define FANGXIU_MAX_HOURS 166 //20261203-0 add 防锈间隔上限按原最大时长向下取整至整小时。
+
 #define RUNMODE_MANUAL	0
 #define RUNMODE_AUTO	1
 #define RUNMODE_TIMER   2
@@ -30,7 +32,7 @@ typedef struct{
 	u8 Hand_Auto_timer_Flag;
     u16 AUTO_Timing_Run;				//定时功能的运行时间 0~999
     u16 AUTO_Timing_Stop;			//定时功能的停止时间 0~999
-    u16 AUTO_FANGXIU;
+    u16 AUTO_FANGXIU; //20261203-0 change 防锈自动启动间隔，按整小时保存，零停用。
     u16 Timer_Standby_Restart;
 	u16 Timer_Unload_Restart;
 	u16 Timer_OUV_Restart;

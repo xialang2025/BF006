@@ -24,7 +24,7 @@ code u8 fault_mask_max = 4;
 code u8 PUMP_MODE_Max = 2;
 code u8 SENSOR_MODE_Max = 1;
 code u16 Par_Max = 9999;
-code u16 Par_Max2 = 999;
+code u16 FangXiu_Max = FANGXIU_MAX_HOURS; //20261203-0 change 面板采用防锈整小时间隔的统一上限。
 code u16 Par_Min = 0;
 
 code Par_t par[PAR_NUMB] =
@@ -39,7 +39,7 @@ code Par_t par[PAR_NUMB] =
         {&config.AUTO_Timing_Stop, &Par_Max, &Par_Min, sizeof(u16), EM_TIME},             // 8
         {&config.Timer_Standby_Restart, &Par_Max, &Par_Min, sizeof(u16), EM_TIME},        // 9
         {&config.Timer_Unload_Restart, &Par_Max, &Par_Min, sizeof(u16), EM_TIME},         // 10
-        {&config.AUTO_FANGXIU, &Par_Max2, &Par_Min, sizeof(u16), EM_TIME},                // 11
+        {&config.AUTO_FANGXIU, &FangXiu_Max, &Par_Min, sizeof(u16), EM_HOUR},              //20261203-0 change 参数十按整小时编辑。
         {&config.Dev_Address, &modebus_Max, &modebus_Min, sizeof(u8), EM_TIME},           // 12
         {&config.Pump_AB_Mode, &PUMP_MODE_Max, &Par_Min, sizeof(u8), EM_MODE},            // 13
         {&config.Sensor_Mode, &SENSOR_MODE_Max, &Par_Min, sizeof(u8), EM_MODE},           // 14
@@ -726,9 +726,16 @@ void KEY_Control(void)
     }
 }
 
-void Dis_parEidt(void)
+/******************************************************************************
+ * 函数名称       : Dis_parEidt
+ * 功能描述       : 按参数类型显示编辑值及其单位，防锈间隔显示小时标识。
+ * 输入参数       : None
+ * 返回值         : None
+ * 日期            : 2026.12.03
+ ******************************************************************************/
+void Dis_parEidt(void) //20261203-0 change
 {
-    LCD_HOUR = 0;
+    LCD_HOUR = (editingType == EM_HOUR); // 按整小时编辑时点亮小时标识，切换参数时重新判断。
     LCD_MPA = 0;
     LCD_MIMITER = 0;
     LCD_CELS = 0;
@@ -754,6 +761,7 @@ void Dis_parEidt(void)
         LCD_P4 = 1;
         LCD_COL = 0;
         break;
+    case EM_HOUR:
     case EM_TIME:
     case EM_READONLY_TIME: //20260430-3 add read-only time parameter uses the existing 4-digit time display
         NUM5.All = LED_LIST[editingData / 1000 % 10];

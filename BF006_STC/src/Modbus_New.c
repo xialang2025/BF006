@@ -213,8 +213,8 @@ static u8 modbus_new_check_param(u16 addr, u16 value) //20260430-3 change
             return 1;
         }
         break;
-    case 0x000a:
-        if (value <= 999)
+    case 0x000a: //20261203-0 change 参数十的报文值按整小时校验。
+        if (value <= FANGXIU_MAX_HOURS)
         {
             return 1;
         }
@@ -335,7 +335,7 @@ static void modbus_new_write_param(u16 addr, u16 value) //20260430-3 change
         config.Timer_Unload_Restart = value;         // P-09 overload restart time
         break;
     case 0x000a:
-        config.AUTO_FANGXIU = value;                 // P-10 anti-rust auto-start interval
+        config.AUTO_FANGXIU = value;                 //20261203-0 change 参数十的防锈间隔按整小时传输。
         break;
     case 0x000b:
         config.Dev_Address = (u8)value;              // P-11 RS485 address
@@ -607,7 +607,7 @@ static u8 modbus_new_read_param(u16 addr, u16 *value) //20260430-3 change
         *value = config.Timer_Unload_Restart;        // P-09 overload restart time
         break;
     case 0x000a:
-        *value = config.AUTO_FANGXIU;                // P-10 anti-rust auto-start interval
+        *value = config.AUTO_FANGXIU;                //20261203-0 change 参数十的防锈间隔按整小时传输。
         break;
     case 0x000b:
         *value = config.Dev_Address;                 // P-11 RS485 address

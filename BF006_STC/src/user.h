@@ -11,6 +11,7 @@ typedef enum{
 	EM_SENSOR ,
 	EM_PUMP_MODE ,
     EM_READONLY_TIME , //20260430-3 add read-only time parameter
+    EM_HOUR, //20261203-0 add 可编辑的整小时参数。
 
 }ParType_t;
 

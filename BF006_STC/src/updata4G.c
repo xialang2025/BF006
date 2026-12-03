@@ -1093,7 +1093,7 @@ static u16 bf4g_param_value(u8 number) //20261116-1 add
     case 9:
         return config.Timer_Unload_Restart;
     case 10:
-        return config.AUTO_FANGXIU;
+        return config.AUTO_FANGXIU; //20261203-0 change 参数十读回整小时。
     case 11:
         return config.Dev_Address;
     case 12:
@@ -1160,7 +1160,7 @@ static u16 bf4g_param_minimum(u8 number) //20261116-1 add
 static u16 bf4g_param_maximum(u8 number) //20261116-1 add
 {
     static const u16 code limits[23] = {
-        0, 0, 900, 900, 900, 900, 9999, 9999, 9999, 9999, 999, 254,
+        0, 0, 900, 900, 900, 900, 9999, 9999, 9999, 9999, FANGXIU_MAX_HOURS, 254, //20261203-0 change 参数十按整小时检查读回质量和写入范围。
         2, 1, 9999, 0, 0, 0, 4, 4, 0, 9999, 9999
     };
 
@@ -1854,7 +1854,7 @@ static void bf4g_set_parameter(u8 number, u16 value) //20261116-6 change
         config.Timer_Unload_Restart = value;
         break;
     case 10:
-        config.AUTO_FANGXIU = value;
+        config.AUTO_FANGXIU = value; //20261203-0 change 参数十直接保存报文中的整小时值。
         break;
     case 11: //20261116-7 add 应答仍使用共享帧中的原请求地址。
         config.Dev_Address = (u8)value;

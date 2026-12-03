@@ -44,7 +44,7 @@ void Par_Init(void) //20260729-13 change
         config.AUTO_Timing_Stop = 60;
         config.Timer_Standby_Restart = 30;
         config.Timer_Unload_Restart = 30;
-        config.AUTO_FANGXIU = 99;
+        config.AUTO_FANGXIU = 17; //20261203-0 change 原默认时长为十六小时三十分，向上取整至十七小时。
 #if (VoltageValue == Vol_380)
         config.OVP_Value = Value_OVP;
         config.UVP_Value = 320;

@@ -349,7 +349,7 @@ static void read_parameters(u8 start, u8 count, const u16 *values, const u8 *qua
 static void check_parameter_ranges(void) //20261116-1 add
 {
     static const u16 values[23] = {
-        280, 84, 0, 900, 902, 901, 9999, 10000, 0, 9998, 999, 1, 3,
+        280, 84, 0, 900, 902, 901, 9999, 10000, 0, 9998, 166, 1, 3,
         1, 0, 7, 0, 6, 4, 5, 0, 1234, 2321
     };
     static const u8 qualities[23] = {
@@ -370,7 +370,7 @@ static void check_parameter_ranges(void) //20261116-1 add
     config.AUTO_Timing_Stop = 10000;
     config.Timer_Standby_Restart = 0;
     config.Timer_Unload_Restart = 9998;
-    config.AUTO_FANGXIU = 999;
+    config.AUTO_FANGXIU = 166;
     config.Pump_AB_Mode = 3;
     config.Sensor_Mode = 1;
     config.Sensor_Rang = 0;
@@ -864,7 +864,7 @@ static void check_cycle_counter(void) //20261116-5 add
  ******************************************************************************/
 static void check_cycle_settings(void) //20261116-5 add
 {
-    static const u16 values[] = {9999, 9999, 9999, 9999, 999};
+    static const u16 values[] = {9999, 9999, 9999, 9999, 166};
     static const u8 qualities[] = {0, 0, 0, 0, 0};
     u8 i;
 
@@ -931,6 +931,11 @@ static void check_cycle_settings(void) //20261116-5 add
 static void check_recovery_timers(void) //20261116-5 add
 {
     u32 i;
+    static const u16 one_hour[] = {1};
+    static const u16 over_limit[] = {167};
+    static const u8 anomalous[] = {3};
+    static const u8 valid[] = {0};
+    u8 invalid_hours[] = {1, 0x43, 0xbf, 6, 3, 0x10, 0x12, 0x34, 3, 10, 0, 167, 0, 0};
     const u32 pump_a_faults = ((u32)1 << ERR_STANDBY1) | ((u32)1 << ERR_OVERLOAD1);
     const u32 pump_b_faults = ((u32)1 << ERR_STANDBY2) | ((u32)1 << ERR_OVERLOAD2);
     const u32 all_faults = pump_a_faults | (TEST_PUMPS == 2 ? pump_b_faults : 0);
@@ -967,18 +972,43 @@ static void check_recovery_timers(void) //20261116-5 add
 #endif
 
     sys.Pump_A_state = sys.Pump_B_state = 0;
-    sys.Fang_Xiu_count_A = sys.Fang_Xiu_count_B = 9575;
-    FanXiu_pro();
-    CHECK(sys.FangXiuAFlag == 0 && sys.FangXiuBFlag == 0);
-    for (i = 9576; i < 599399UL; i++) {
+    sys.Fang_Xiu_count_A = sys.Fang_Xiu_count_B = 0;
+    write_parameter_request(10, 1); //20261203-0 change 验证串口写入整小时后直到第三千六百秒才产生防锈启动意图。
+    read_parameters(10, 1, one_hour, valid);
+    for (i = 0; i < 3599UL; i++) {
         FanXiu_pro();
         CHECK(sys.FangXiuAFlag == 0 && sys.FangXiuBFlag == 0);
     }
+    CHECK(sys.Fang_Xiu_count_A == 3599UL && sys.Fang_Xiu_count_B == 3599UL);
     FanXiu_pro();
     CHECK(sys.FangXiuAFlag == 1 && sys.FangXiuBFlag == 1);
     write_parameter_request(10, 0);
     FanXiu_pro();
     CHECK(sys.FangXiuAFlag == 0 && sys.FangXiuBFlag == 0);
+    CHECK(sys.Fang_Xiu_count_A == 0 && sys.Fang_Xiu_count_B == 0);
+
+    write_parameter_request(10, 166); //20261203-0 add 上限取整至一百六十六小时，写入超限值应返回合法范围。
+    check_error_range(invalid_hours, sizeof(invalid_hours), 7, 10, 0, 166);
+    CHECK(config.AUTO_FANGXIU == 166);
+    config.AUTO_FANGXIU = 167; //20261203-0 add 模拟配置异常，读回应携带超范围质量标记。
+    read_parameters(10, 1, over_limit, anomalous);
+    config.AUTO_FANGXIU = 166;
+    sys.Fang_Xiu_count_A = sys.Fang_Xiu_count_B = 597598UL;
+    FanXiu_pro();
+    CHECK(sys.FangXiuAFlag == 0 && sys.FangXiuBFlag == 0);
+    FanXiu_pro();
+    CHECK(sys.FangXiuAFlag == 1 && sys.FangXiuBFlag == 1);
+
+    write_parameter_request(10, 0);
+    FanXiu_pro();
+    sys.Fang_Xiu_count_A = sys.Fang_Xiu_count_B = 3598UL;
+    write_parameter_request(10, 1); //20261203-0 add 验证重新写入参数后下一秒扫描仍使用原累计时间。
+    FanXiu_pro();
+    CHECK(sys.FangXiuAFlag == 0 && sys.FangXiuBFlag == 0);
+    FanXiu_pro();
+    CHECK(sys.FangXiuAFlag == 1 && sys.FangXiuBFlag == 1);
+    write_parameter_request(10, 0);
+    FanXiu_pro();
     CHECK(sys.Fault_Error & ((u32)1 << ERR_OVERLOAD1));
 }
 
