@@ -1667,6 +1667,10 @@ static volatile u16 xdata site_ms;
 static volatile u16 xdata site_age;
 static volatile u32 xdata site_time;
 static bit site_online;
+static volatile u16 xdata site_wait; //20261225-4 add 只给队首变化计时，串口忙时不计发送次数。
+static u8 xdata site_attempts;
+static bit site_failed;
+static bit site_reported;
 
 /******************************************************************************
  * 函数名称       : bf4g_site_open
@@ -1685,6 +1689,9 @@ void bf4g_site_open(u32 tag, u32 utc) //20261225-3 add
         site_head = 0;
         site_count = 0;
         site_number = 1;
+        site_wait = 0;
+        site_attempts = 0;
+        site_failed = site_reported = 0;
         site_online = 1;
     }
     EA = 0;
@@ -1703,6 +1710,9 @@ void bf4g_site_open(u32 tag, u32 utc) //20261225-3 add
  ******************************************************************************/
 void bf4g_site_clock(void) //20261225-3 add
 {
+    if (site_wait) { //20261225-4 add
+        site_wait--;
+    }
     if (site_online && ++site_ms == 1000) {
         site_ms = 0;
         if (site_time != 0) {
@@ -1733,7 +1743,12 @@ void bf4g_site_sample(void) //20261225-3 add
         return;
     }
     flags = (u8)bf4g_sensor_read(0x11, &quality) & 3;
-    if (quality || flags == site_last || site_count >= SITE_DEPTH) {
+    if (quality || flags == site_last || site_failed) {
+        return;
+    }
+    if (site_count >= SITE_DEPTH) {
+        site_failed = 1; //20261225-4 change 不覆盖未确认的变化。
+        site_wait = 0;
         return;
     }
     pos = (site_head + site_count) & (SITE_DEPTH - 1);
@@ -1753,11 +1768,23 @@ void bf4g_site_sample(void) //20261225-3 add
  * 返回值         : 有待发送记录时返回一，否则返回零。
  * 日期            : 2026.12.25
  ******************************************************************************/
-bit bf4g_site_encode(u8 xdata *frame) //20261225-3 add
+bit bf4g_site_encode(u8 xdata *frame) //20261225-4 change
 {
     u16 crc;
+    bit interrupts;
+    bit waiting;
 
-    if (!site_online || !site_count) {
+    interrupts = EA;
+    EA = 0;
+    waiting = site_wait != 0; //20261225-4 add 避免毫秒中断在读取两字节倒计时中间更新。
+    EA = interrupts;
+    if (!site_online || !site_count || waiting || site_reported) {
+        return 0;
+    }
+    if (site_attempts >= 4) {
+        site_failed = 1;
+    }
+    if (!site_number) {
         return 0;
     }
     frame[0] = config.Dev_Address;
@@ -1769,7 +1796,7 @@ bit bf4g_site_encode(u8 xdata *frame) //20261225-3 add
     bf4g_put_u16(frame + 6, site_number);
     frame[8] = 9;
     bf4g_put_u32(frame + 9, site_tag);
-    frame[13] = site_flags[site_head];
+    frame[13] = site_failed ? 0x40 : site_flags[site_head]; //20261225-4 change 仅提示传输异常。
     bf4g_put_u32(frame + 14, site_times[site_head]);
     crc = bf4g_crc(frame, BF4G_SITE_LENGTH - 2);
     frame[18] = (u8)crc;
@@ -1779,18 +1806,55 @@ bit bf4g_site_encode(u8 xdata *frame) //20261225-3 add
 
 /******************************************************************************
  * 函数名称       : bf4g_site_sent
- * 功能描述       : 仅在实际开始发送后前移报警记录，零号保留。
+ * 功能描述       : 仅记实际发出的次数，等待后台按连接和序号应答。
  * 输入参数       : None
  * 返回值         : None
  * 日期            : 2026.12.25
  ******************************************************************************/
-void bf4g_site_sent(void) //20261225-3 add
+void bf4g_site_sent(void) //20261225-4 change
 {
+    bit interrupts;
+
+    if (site_failed) {
+        site_reported = 1;
+        return;
+    }
+    site_attempts++;
+    interrupts = EA;
+    EA = 0;
+    site_wait = 3000;
+    EA = interrupts;
+}
+
+/******************************************************************************
+ * 函数名称       : bf4g_site_ack
+ * 功能描述       : 匹配本连接已发队首，迟到、错序及其他连接的确认均无效。
+ * 输入参数       : tag，连接标记；number，变化序号
+ * 返回值         : 0 已匹配，1 未匹配
+ * 日期            : 2026.12.25
+ ******************************************************************************/
+
+static u8 bf4g_site_ack(u32 tag, u16 number) //20261225-4 add
+{
+    bit interrupts;
+
+    if (!site_online || tag != site_tag || !site_count || !site_attempts ||
+        site_failed || site_number != number) {
+        return 1;
+    }
     site_head = (site_head + 1) & (SITE_DEPTH - 1);
     site_count--;
+    site_attempts = 0;
+    interrupts = EA;
+    EA = 0;
+    site_wait = 0;
+    EA = interrupts;
     if (++site_number == 0) {
-        site_number = 1;
+        site_number = 0xffff;
+        site_failed = 1;
+        site_count = 1;
     }
+    return 0;
 }
 
 /******************************************************************************
@@ -2483,9 +2547,21 @@ u8 bf4g_reply(u8 xdata *frame, u8 length) //20261117-7 change
         case 0x10:
             data_length = bf4g_write_parameter(out, data_length);
             break;
+        case 0x24: //20261225-4 add 仅用于后台已持久接收的变化，不触及水泵控制流程。
+            if (data_length != 6) {
+                data_length = bf4g_error(out, 3, 0xff);
+            } else {
+                out[0] = bf4g_site_ack(bf4g_site_word(out), ((u16)out[4] << 8) | out[5]);
+                data_length = 1;
+            }
+            break;
         case 0x23: //20261225-3 add 模块建立本连接的上报边界，不改变水泵参数或状态。
             if (data_length != 8) {
                 data_length = bf4g_error(out, 3, 0xff);
+            } else if (frame[6] == 0 && frame[7] == 2 &&
+                       (!site_online || site_tag != bf4g_site_word(out))) {
+                out[0] = 1; //20261225-4 add 控制器独立重启后通知模块换新连接，避免序号复用。
+                data_length = 1;
             } else {
                 bf4g_site_open(bf4g_site_word(out), bf4g_site_word(out + 4));
                 out[0] = 0;

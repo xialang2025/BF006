@@ -2368,6 +2368,7 @@ static void check_fault_mask_matrix(void) //20261124-5 add
 static void check_site_pair(void) //20261225-3 add
 {
     u8 start[] = {1, 0x43, 0xbf, 6, 3, 0x23, 0, 1, 8, 1, 2, 3, 4, 0, 0, 0, 0, 0, 0};
+    u8 ack[] = {1, 0x43, 0xbf, 6, 3, 0x24, 0, 1, 6, 1, 2, 3, 4, 0, 1, 0, 0}; //20261225-4 add
     u8 expected[] = {1, 0x43, 0xbf, 6, 3, 0x22, 0, 1, 9, 1, 2, 3, 4, 1, 0, 0, 0, 0, 0, 0};
     u8 rx[20];
     u8 i;
@@ -2400,12 +2401,60 @@ static void check_site_pair(void) //20261225-3 add
         }
         CHECK(memcmp(rx, expected, sizeof(rx)) == 0);
         fault_ticks(300);
+        if (i == 0) { //20261225-4 add 错序确认不能丢弃尚未送达的变化。
+            sys.sensor_err = 0;
+            ack[14] = 2;
+            fill_crc(ack, sizeof(ack));
+            send_request(ack, sizeof(ack));
+            collect_reply(rx, 12, 0);
+            CHECK(rx[5] == 0xa4 && rx[9] != 0);
+            fault_ticks(2700);
+            for (j = 0; j < sizeof(rx); j++) {
+                CHECK(uart4_sending() && S4BUF == expected[j]);
+                S4CON |= 2;
+                UART4_int();
+            }
+            fault_ticks(20);
+        }
+        ack[14] = i + 1;
+        fill_crc(ack, sizeof(ack));
+        send_request(ack, sizeof(ack));
+        collect_reply(rx, 12, 0);
+        CHECK(rx[5] == 0xa4 && rx[9] == 0);
+        fault_ticks(20);
     }
     sys.Fault_Error = 4;
     uart4_fault_scanned(0);
     uart4_fault_scanned(1);
     uart4_service();
     expect_fault(1, 4);
+    fault_ticks(20);
+    sys.sensor_err = 1;
+    uart4_service();
+    for (i = 0; i < 5; i++) { //20261225-4 add 首发、三次补送、一次异常状态，随后停止。
+        for (j = 0; j < sizeof(rx); j++) {
+            CHECK(uart4_sending());
+            rx[j] = S4BUF;
+            S4CON |= 2;
+            UART4_int();
+        }
+        CHECK(rx[5] == 0x22 && rx[7] == 5 && rx[13] == (i == 4 ? 0x40 : 1));
+        fault_ticks(3000);
+    }
+    CHECK(!uart4_sending());
+    start[12] = 5;
+    fill_crc(start, sizeof(start));
+    sys.sensor_err = 0;
+    send_request(start, sizeof(start));
+    collect_reply(rx, 12, 0);
+    fault_ticks(3100);
+    CHECK(!uart4_sending());
+    uart_init();
+    start[7] = 2;
+    fill_crc(start, sizeof(start));
+    send_request(start, sizeof(start));
+    collect_reply(rx, 12, 0);
+    CHECK(rx[5] == 0xa3 && rx[9] == 1);
 }
 
 int main(void) //20261116-0 add
