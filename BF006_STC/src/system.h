@@ -39,7 +39,7 @@
 #define ERR_NUMB       	 17
 
 #define V1_Limit_Current	130
-#define V1_Set_Current		80
+#define V1_Set_Current		100 //20261225-1 change 出厂及第一档切档、清除整定时，过载电流统一为十安。
 #define V2_Limit_Current	210
 #define V2_Set_Current		150
 #define V3_Limit_Current	270

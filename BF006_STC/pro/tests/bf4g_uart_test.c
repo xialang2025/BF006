@@ -1841,7 +1841,7 @@ static void check_final_vectors(void) //20261116-12 add
 
     if (TEST_PUMPS == 2 && TEST_PHASES == 1) {
         check_vector("0143BF0603010001004984",
-                     "0143BF0603810001100001A39300C9010200DC001F61100908CC75", 27); //20261124-8 change 保留普通控制能力的完整设备信息。
+                     "0143BF0603810001100001A39000C9010200DC001F61100908C9B6", 27); //20261225-1 change 十安对应第一档规格码。
     }
     check_vector("0143BF06030200020203015774", "0143BF0603820002060003010000646BA2", 17);
     check_vector("0143BF0603100003030303843AC0", "0143BF060390000304000303849E64", 15);
@@ -2433,6 +2433,7 @@ int main(void) //20261116-0 add
     memset(flash, 0xff, sizeof(flash)); //20261203-1 add 模拟空白存储并验证出厂配置的防锈间隔。
     Par_Init();
     CHECK(config.AUTO_FANGXIU == 99);
+    CHECK(V1_Set_Current == 100); //20261225-1 add 第一档过载预设为十安，按十分之一安存储。
     CHECK(config.Dev_type == 0 && Limit_Current == V1_Limit_Current); //20261225-0 add 出厂档位和两泵过载值应与第一档一致。
     CHECK(config.Set_OVERLOAD_Current1 == V1_Set_Current);
     CHECK(config.Set_OVERLOAD_Current2 == V1_Set_Current);
