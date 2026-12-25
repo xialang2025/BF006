@@ -1619,6 +1619,8 @@ static void check_main_summary_fields(void) //20261116-10 add
                   (TEST_VOLTS == 380 ? 4 : 0);
 
     dashboard_fixture();
+    config.Dev_type = 3; //20261225-2 add 预设取整机档，不受当前保护值影响。
+    config.AUTO_FANGXIU = 99;
     fill_crc(request, sizeof(request) - 1);
     send_request(request, sizeof(request) - 1);
     CHECK(uart4_sending());
@@ -1635,11 +1637,27 @@ static void check_main_summary_fields(void) //20261116-10 add
         CHECK(value == values[i]);
     }
     CHECK(offset == 62);
-    for (i = 62; i < 72; i++) {
+    CHECK(reply[62] == 0 && reply[63] == 99 && reply[64] == 1 && reply[65] == 44);
+    for (i = 66; i < 72; i++) {
         CHECK(reply[i] == 0);
     }
     CHECK(crc(reply, sizeof(reply)) == 0);
     timer_expire();
+    for (i = 0; i < 7; i++) { //20261225-2 add 覆盖五档、非法档和未装载，零小时仍可与缺失区分。
+        static const u16 expected[] = {100, 150, 220, 300, 800, 0xffff, 0};
+
+        config_loaded = i != 6;
+        config.Dev_type = i;
+        config.AUTO_FANGXIU = i == 6 ? 99 : 0;
+        send_request(request, sizeof(request) - 1);
+        collect_reply(reply, sizeof(reply), 1);
+        CHECK(reply[62] == 0 && reply[63] == 0);
+        CHECK(reply[64] * 256U + reply[65] == expected[i]);
+        CHECK(crc(reply, sizeof(reply)) == 0);
+        timer_expire();
+    }
+    config_loaded = 1;
+    config.Dev_type = 0;
     request[8] = 1;
     request[9] = 0xa5;
     check_error(request, sizeof(request), 3, 0xff);
@@ -1709,6 +1727,8 @@ static void check_web_summary(void) //20261116-11 add
     u32 value;
 
     dashboard_fixture();
+    config.Dev_type = 1; //20261225-2 add 两种回包必须使用相同的十字节布局。
+    config.AUTO_FANGXIU = 999;
     sys.Current_A2 = 78;
 #if TEST_PHASES == 3
     sys.Current_B2 = 90;
@@ -1746,7 +1766,8 @@ static void check_web_summary(void) //20261116-11 add
     }
     CHECK(offset == 85);
     CHECK((reply[19] & 0xc0) == 0);
-    for (i = 85; i < 95; i++) {
+    CHECK(reply[85] == 3 && reply[86] == 231 && reply[87] == 0 && reply[88] == 150);
+    for (i = 89; i < 95; i++) {
         CHECK(reply[i] == 0);
     }
     CHECK(crc(reply, sizeof(reply)) == 0);
@@ -1762,7 +1783,8 @@ static void check_web_summary(void) //20261116-11 add
     CHECK(summary_quality(reply, 29) == (TEST_PUMPS == 2 ? 3 : 1) && reply[75] == 9);
     CHECK(summary_quality(reply, 33) == 3 && reply[82] == 0 && reply[83] == 0);
     CHECK((reply[19] & 0xc0) == 0);
-    for (i = 85; i < 95; i++) {
+    CHECK(reply[85] == 3 && reply[86] == 231 && reply[87] == 0 && reply[88] == 150);
+    for (i = 89; i < 95; i++) {
         CHECK(reply[i] == 0);
     }
     CHECK(crc(reply, sizeof(reply)) == 0);

@@ -2152,6 +2152,9 @@ static u8 bf4g_read_summary(u8 xdata *out, u8 length, bit extended) //20261116-1
     u8 i;
     u8 value_start = extended ? 11 : 8;
     u8 reserve_start = extended ? 76 : 53;
+    static const u16 code presets[] = {V1_Set_Current, V2_Set_Current, V3_Set_Current,
+                                       V4_Set_Current, V5_Set_Current}; //20261225-2 add 共用面板换档的五档过载预设。
+    u8 grade;
     u8 xdata *qualities = out + 2;
     u8 xdata *values = out + value_start;
     bf4g_diagnostics_t xdata snapshot;
@@ -2184,6 +2187,11 @@ static u8 bf4g_read_summary(u8 xdata *out, u8 length, bit extended) //20261116-1
     }
     for (i = reserve_start; i < reserve_start + 10; i++) {
         out[i] = 0;                 // 每次发送前在共享帧内覆盖保留字节。
+    }
+    if (config_loaded) { //20261225-2 add 全零表示配置尚未装载，已关闭防锈时仍须传输有效电流或无效标记。
+        grade = config.Dev_type;
+        bf4g_put_u16(out + reserve_start, config.AUTO_FANGXIU);
+        bf4g_put_u16(out + reserve_start + 2, grade < 5 ? presets[grade] : 0xffff);
     }
     return reserve_start + 10;
 }
