@@ -2433,6 +2433,9 @@ int main(void) //20261116-0 add
     memset(flash, 0xff, sizeof(flash)); //20261203-1 add 模拟空白存储并验证出厂配置的防锈间隔。
     Par_Init();
     CHECK(config.AUTO_FANGXIU == 99);
+    CHECK(config.Dev_type == 0 && Limit_Current == V1_Limit_Current); //20261225-0 add 出厂档位和两泵过载值应与第一档一致。
+    CHECK(config.Set_OVERLOAD_Current1 == V1_Set_Current);
+    CHECK(config.Set_OVERLOAD_Current2 == V1_Set_Current);
     puts("BF4G_UART_TEST=PASS");
     return 0;
 }

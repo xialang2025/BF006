@@ -53,10 +53,10 @@ void Par_Init(void) //20260729-13 change
         config.UVP_Value = 150;
 #endif
         config.Dev_type = 0;
-        config.Set_OVERLOAD_Current1 = 100;
+        config.Set_OVERLOAD_Current1 = V1_Set_Current; //20261225-0 change 两泵出厂过载电流与按键选择第一档时一致。
         config.Set_STANDBY_Current1 = 0;
         config.A_Turn = 0;
-        config.Set_OVERLOAD_Current2 = 100;
+        config.Set_OVERLOAD_Current2 = V1_Set_Current;
         config.Set_STANDBY_Current2 = 0;
         config.B_Turn = 0;
         config.Hand_Auto_timer_Flag = RUNMODE_MANUAL;

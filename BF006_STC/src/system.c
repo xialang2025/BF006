@@ -2436,6 +2436,7 @@ void Clear_zhengdingA(void)
     case 3:
 
         config.Set_OVERLOAD_Current1 = V4_Set_Current;
+        break; //20261225-0 add 清除整定后保留第四档过载值，防止被第五档覆盖。
     case 4:
 
         config.Set_OVERLOAD_Current1 = V5_Set_Current;
