@@ -37,7 +37,8 @@ static volatile u8 s4_next;
 static volatile u8 s4_control_ticks; //20261117-7 add 控制等待的剩余时段数。
 static volatile bit s4_disturbed;
 
-static u8 xdata s4_fault_frame[BF4G_FAULT_FRAME_LENGTH]; //20261124-8 change 与普通请求分开，发送中仍可接收停泵指令。
+static volatile u8 xdata s4_report_length; //20261225-3 add 不同主动上报的实际发送长度。
+static u8 xdata s4_fault_frame[BF4G_SITE_LENGTH]; //20261225-3 change 与普通请求分开，发送中仍可接收停泵指令。
 static u32 xdata s4_fault_latest;
 static u32 xdata s4_fault_last_sent;
 static bit s4_fault_has_sent;
@@ -74,6 +75,7 @@ void uart_init(void) //20261124-8 change
     Timer3_InterruptEnable();
     s4_state = S4_IDLE;
     s4_disturbed = 0;
+    bf4g_site_reset(); //20261225-3 add
     s4_fault_scans = 0;              //20261124-8 change 每次开机等待两组保护扫描，首个有效状态必发。
     s4_fault_has_sent = 0;
     s4_fault_pending = 0;
@@ -168,8 +170,9 @@ void UART4_RX_CNT(void)
  * 返回值         : None
  * 日期            : 2026.11.24
  ******************************************************************************/
-void uart4_fault_tick(void) //20261124-8 change
+void uart4_fault_tick(void) //20261225-3 change
 {
+    bf4g_site_clock();
     if (s4_tx_gap != 0) {
         s4_tx_gap--;
     }
@@ -254,7 +257,7 @@ void UART4_int(void) interrupt UART4_VECTOR //20261124-8 change
     if (TI4) {
         CLR_TI4();
         if (s4_fault_tx) {
-            if (s4_fault_next < BF4G_FAULT_FRAME_LENGTH) {
+            if (s4_fault_next < s4_report_length) {
                 S4BUF = s4_fault_frame[s4_fault_next++];
             } else {
                 s4_fault_tail = S4_FAULT_STOP_TICKS; // 接收静默定时器继续独立运行。
@@ -345,6 +348,7 @@ static void uart4_send_fault(void) //20261124-8 change
     bf4g_fault_encode(s4_fault_frame, s4_fault_latest);
     EA = 0;
     if (s4_state == S4_IDLE && !RI4 && s4_tx_gap == 0) {
+        s4_report_length = BF4G_FAULT_FRAME_LENGTH; //20261225-3 add
         s4_fault_next = 1;
         s4_fault_tx = 1;
         S4BUF = s4_fault_frame[0];      // 首字节交给硬件后才记为已发送。
@@ -362,9 +366,12 @@ static void uart4_send_fault(void) //20261124-8 change
  * 返回值         : None
  * 日期            : 2026.11.17
  ******************************************************************************/
-void uart4_service(void) //20261124-8 change
+void uart4_service(void) //20261225-3 change
 {
     u8 length;
+    bit interrupts;
+
+    bf4g_site_sample();
 
     if (s4_fault_tx || (s4_hold_reply && s4_tx_gap != 0)) {
         return;                         // 已收全的请求保留，等待当前故障帧及发送静默结束。
@@ -378,6 +385,19 @@ void uart4_service(void) //20261124-8 change
     if (s4_state != S4_READY) {
         if (s4_fault_pending && s4_state == S4_IDLE && !RI4 && s4_tx_gap == 0) {
             uart4_send_fault();
+        } else if (s4_state == S4_IDLE && !RI4 && !s4_tx_gap && bf4g_site_encode(s4_fault_frame)) {
+            interrupts = EA;
+            EA = 0;
+            if (s4_state == S4_IDLE && !RI4) {
+                s4_report_length = BF4G_SITE_LENGTH;
+                s4_fault_next = 1;
+                s4_fault_tx = 1;
+                S4BUF = s4_fault_frame[0];
+            }
+            EA = interrupts;
+            if (s4_fault_tx) {
+                bf4g_site_sent();
+            }
         }
         return;
     }

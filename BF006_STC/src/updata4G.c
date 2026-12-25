@@ -1657,6 +1657,166 @@ static void bf4g_put_u32(u8 xdata *out, u32 value) //20261116-2 add
     bf4g_put_u16(out + 2, (u16)value);
 }
 
+#define SITE_DEPTH 8 //20261225-3 add 每个已检测的变化独占一个位置，不合并发生与解除。
+static u8 xdata site_flags[SITE_DEPTH];
+static u32 xdata site_times[SITE_DEPTH];
+static u8 xdata site_head, site_count, site_last;
+static u16 xdata site_number;
+static u32 xdata site_tag;
+static volatile u16 xdata site_ms;
+static volatile u16 xdata site_age;
+static volatile u32 xdata site_time;
+static bit site_online;
+
+/******************************************************************************
+ * 函数名称       : bf4g_site_open
+ * 功能描述       : 按模块连接标识切换在线报警，重复握手保留本连接内尚未发送的变化。
+ * 输入参数       : tag，连接标识；utc，已同步秒数，无可靠时间传零。
+ * 返回值         : None
+ * 日期            : 2026.12.25
+ ******************************************************************************/
+void bf4g_site_open(u32 tag, u32 utc) //20261225-3 add
+{
+    bit interrupts = EA;
+
+    if (!site_online || site_tag != tag) {
+        site_tag = tag;
+        site_last = 0;
+        site_head = 0;
+        site_count = 0;
+        site_number = 1;
+        site_online = 1;
+    }
+    EA = 0;
+    site_time = utc;
+    site_ms = 0;
+    site_age = 0;
+    EA = interrupts;
+}
+
+/******************************************************************************
+ * 函数名称       : bf4g_site_clock
+ * 功能描述       : 在毫秒节拍中维护短期授时，授时超过一小时后不再提供检测时刻。
+ * 输入参数       : None
+ * 返回值         : None
+ * 日期            : 2026.12.25
+ ******************************************************************************/
+void bf4g_site_clock(void) //20261225-3 add
+{
+    if (site_online && ++site_ms == 1000) {
+        site_ms = 0;
+        if (site_time != 0) {
+            if (++site_age >= 3600) {
+                site_time = 0;
+            } else {
+                site_time++;
+            }
+        }
+    }
+}
+
+/******************************************************************************
+ * 函数名称       : bf4g_site_sample
+ * 功能描述       : 按有效传感器标志记录变化，跳过未就绪和类型切换阶段。
+ * 输入参数       : None
+ * 返回值         : None
+ * 日期            : 2026.12.25
+ ******************************************************************************/
+void bf4g_site_sample(void) //20261225-3 add
+{
+    u8 quality;
+    u8 flags;
+    u8 pos;
+    bit interrupts;
+
+    if (!site_online || sys.Auto_Mode < SENSORTYPE_WATER4_20MA) {
+        return;
+    }
+    flags = (u8)bf4g_sensor_read(0x11, &quality) & 3;
+    if (quality || flags == site_last || site_count >= SITE_DEPTH) {
+        return;
+    }
+    pos = (site_head + site_count) & (SITE_DEPTH - 1);
+    site_flags[pos] = flags;
+    interrupts = EA;
+    EA = 0;
+    site_times[pos] = site_time;
+    EA = interrupts;
+    site_last = flags;
+    site_count++;
+}
+
+/******************************************************************************
+ * 函数名称       : bf4g_site_encode
+ * 功能描述       : 生成队首变化帧，使用独立的故障发送区，不覆盖普通请求。
+ * 输入参数       : frame，发送缓冲区。
+ * 返回值         : 有待发送记录时返回一，否则返回零。
+ * 日期            : 2026.12.25
+ ******************************************************************************/
+bit bf4g_site_encode(u8 xdata *frame) //20261225-3 add
+{
+    u16 crc;
+
+    if (!site_online || !site_count) {
+        return 0;
+    }
+    frame[0] = config.Dev_Address;
+    frame[1] = 0x43;
+    frame[2] = 0xbf;
+    frame[3] = 6;
+    frame[4] = BF4G_FMT;
+    frame[5] = 0x22;
+    bf4g_put_u16(frame + 6, site_number);
+    frame[8] = 9;
+    bf4g_put_u32(frame + 9, site_tag);
+    frame[13] = site_flags[site_head];
+    bf4g_put_u32(frame + 14, site_times[site_head]);
+    crc = bf4g_crc(frame, BF4G_SITE_LENGTH - 2);
+    frame[18] = (u8)crc;
+    frame[19] = (u8)(crc >> 8);
+    return 1;
+}
+
+/******************************************************************************
+ * 函数名称       : bf4g_site_sent
+ * 功能描述       : 仅在实际开始发送后前移报警记录，零号保留。
+ * 输入参数       : None
+ * 返回值         : None
+ * 日期            : 2026.12.25
+ ******************************************************************************/
+void bf4g_site_sent(void) //20261225-3 add
+{
+    site_head = (site_head + 1) & (SITE_DEPTH - 1);
+    site_count--;
+    if (++site_number == 0) {
+        site_number = 1;
+    }
+}
+
+/******************************************************************************
+ * 函数名称       : bf4g_site_reset
+ * 功能描述       : 重新初始化串口时必须等待新连接握手。
+ * 输入参数       : None
+ * 返回值         : None
+ * 日期            : 2026.12.25
+ ******************************************************************************/
+void bf4g_site_reset(void) //20261225-3 add
+{
+    site_online = 0;
+}
+
+/******************************************************************************
+ * 函数名称       : bf4g_site_word
+ * 功能描述       : 按高字节在前读取模块握手中的四字节字段。
+ * 输入参数       : p，字段起始位置。
+ * 返回值         : 无符号四字节值。
+ * 日期            : 2026.12.25
+ ******************************************************************************/
+static u32 bf4g_site_word(u8 xdata *p) //20261225-3 add
+{
+    return ((u32)p[0] << 24) | ((u32)p[1] << 16) | ((u32)p[2] << 8) | p[3];
+}
+
 /******************************************************************************
  * 函数名称       : bf4g_fault_sample
  * 功能描述       : 读取与普通查询相同的活动故障位图及质量。
@@ -2322,6 +2482,15 @@ u8 bf4g_reply(u8 xdata *frame, u8 length) //20261117-7 change
             break;
         case 0x10:
             data_length = bf4g_write_parameter(out, data_length);
+            break;
+        case 0x23: //20261225-3 add 模块建立本连接的上报边界，不改变水泵参数或状态。
+            if (data_length != 8) {
+                data_length = bf4g_error(out, 3, 0xff);
+            } else {
+                bf4g_site_open(bf4g_site_word(out), bf4g_site_word(out + 4));
+                out[0] = 0;
+                data_length = 1;
+            }
             break;
         case 0x11:
             data_length = bf4g_control(out, data_length);

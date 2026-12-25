@@ -2358,6 +2358,56 @@ static void check_fault_mask_matrix(void) //20261124-5 add
  * 返回值         : 测试退出码。
  * 日期            : 2026.11.16
  ******************************************************************************/
+/******************************************************************************
+ * 函数名称       : check_site_pair
+ * 功能描述       : 用同一秒内两次有效采样验证断线发生与解除，确认故障通道仍能独立发送。
+ * 输入参数       : None
+ * 返回值         : None
+ * 日期            : 2026.12.25
+ ******************************************************************************/
+static void check_site_pair(void) //20261225-3 add
+{
+    u8 start[] = {1, 0x43, 0xbf, 6, 3, 0x23, 0, 1, 8, 1, 2, 3, 4, 0, 0, 0, 0, 0, 0};
+    u8 expected[] = {1, 0x43, 0xbf, 6, 3, 0x22, 0, 1, 9, 1, 2, 3, 4, 1, 0, 0, 0, 0, 0, 0};
+    u8 rx[20];
+    u8 i;
+    u8 j;
+
+    uart_init();
+    config.Dev_Address = 1;
+    Boot_Flag = config_loaded = water_status_ready = sensor_sample_ready = 1;
+    sensor_pending_tanks = sensor_alarm_pending = 0;
+    sys.Auto_Mode = config.Auto_Mode = SENSORTYPE_WATER4_20MA;
+    sys.shang_shuiwei = sys.sensor_err = sys.Sensor_OverFlow = 0;
+    fill_crc(start, sizeof(start));
+    send_request(start, sizeof(start));
+    collect_reply(rx, 12, 0);
+    CHECK(rx[5] == 0xa3 && rx[9] == 0);
+    fault_ticks(20);
+    CHECK(!uart4_sending());
+    for (i = 0; i < 4; i++) {
+        sys.sensor_err = i == 0;
+        sys.Sensor_OverFlow = i == 2;
+        uart4_service();
+        expected[7] = i + 1;
+        expected[13] = i == 0 ? 1 : (i == 2 ? 2 : 0);
+        fill_crc(expected, sizeof(expected));
+        for (j = 0; j < sizeof(rx); j++) {
+            CHECK(uart4_sending());
+            rx[j] = S4BUF;
+            S4CON |= 2;
+            UART4_int();
+        }
+        CHECK(memcmp(rx, expected, sizeof(rx)) == 0);
+        fault_ticks(300);
+    }
+    sys.Fault_Error = 4;
+    uart4_fault_scanned(0);
+    uart4_fault_scanned(1);
+    uart4_service();
+    expect_fault(1, 4);
+}
+
 int main(void) //20261116-0 add
 {
     u8 bad[98];
@@ -2451,6 +2501,7 @@ int main(void) //20261116-0 add
     check_fault_stop_overlap();
     check_fault_pending_address();
     check_fault_mask_matrix();
+    check_site_pair(); //20261225-3 add
 
     memset(flash, 0xff, sizeof(flash)); //20261203-1 add 模拟空白存储并验证出厂配置的防锈间隔。
     Par_Init();

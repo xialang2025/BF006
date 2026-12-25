@@ -9,6 +9,12 @@ void uart_init(void);
 void uart4_service(void);
 void uart4_fault_tick(void); //20261124-8 change 按毫秒维护发送尾部和帧间静默。
 void uart4_fault_scanned(bit one_second); //20261124-8 change 在保护扫描后比较完整活动位图。
+#define BF4G_SITE_LENGTH 20 //20261225-3 add 报警变化包含连接、时刻和独立序号。
+void bf4g_site_clock(void);
+void bf4g_site_sample(void);
+void bf4g_site_reset(void);
+bit bf4g_site_encode(u8 xdata *frame);
+void bf4g_site_sent(void);
 #define BF4G_FAULT_FRAME_LENGTH 15 //20261124-8 change 公共帧头、四字节位图和两字节校验。
 bit bf4g_fault_sample(u32 *faults); //20261124-3 add 读取活动位图和质量。
 void bf4g_fault_encode(u8 xdata *frame, u32 faults); //20261124-8 change 封装当前故障状态。
